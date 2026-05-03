@@ -1,0 +1,176 @@
+# 1. تنزيل المكتبات بصمت
+!pip install -q PyPDF2 gradio reportlab arabic-reshaper python-bidi
+
+import PyPDF2
+import gradio as gr
+import urllib.request
+import os
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase import pdfmetrics
+import arabic_reshaper
+from bidi.algorithm import get_display
+
+# --- الحل الجذري لمشكلة المربعات السوداء ---
+font_path = "Cairo-Regular.ttf"
+
+# 1. مسح ملف الخط القديم المعطوب عشان ما يعلق عليه النظام
+if os.path.exists(font_path):
+    os.remove(font_path)
+
+# 2. تحميل الخط العربي الأصلي من الرابط المباشر
+font_url = "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo-Regular.ttf"
+try:
+    urllib.request.urlretrieve(font_url, font_path)
+    print("✅ تم تحميل الخط العربي بنجاح وحل المشكلة.")
+except Exception as e:
+    print(f"❌ فشل تحميل الخط: {e}")
+
+# 3. تسجيل الخط في النظام
+try:
+    pdfmetrics.registerFont(TTFont('Cairo', font_path))
+    FONT_NAME = 'Cairo'
+except Exception as e:
+    print(f"⚠️ تحذير: مشكلة في قراءة ملف الخط - {e}")
+    FONT_NAME = 'Helvetica' # خط الطوارئ
+# -------------------------------------------
+
+def fix_arabic(text):
+    # ترتيب الحروف العربية وشبكها
+    reshaped_text = arabic_reshaper.reshape(text)
+    return get_display(reshaped_text)
+
+# الفهرس الشامل
+catalog_map = {
+    "فلسطين": list(range(2, 9)),
+    "جباليا": list(range(9, 13)),
+    "غزة": list(range(13, 21)),
+    "مجدل": list(range(21, 26)),
+    "قدس": list(range(26, 33)), "القدس": list(range(26, 33)),
+    "يبوس": list(range(33, 38)),
+    "لد": list(range(38, 43)), "اللد": list(range(38, 43)),
+    "نابلس": list(range(43, 49)),
+    "خليل": list(range(49, 53)), "الخليل": list(range(49, 53)),
+    "جولان": list(range(53, 59)), "الجولان": list(range(53, 59)),
+    "حيفا": list(range(59, 63)),
+    "يافا": list(range(63, 67)),
+    "عكا": list(range(67, 72)),
+    "بيت حانون": list(range(72, 77)),
+    "بيت لاهيا": list(range(77, 81)),
+    "بيت ساحور": list(range(82, 87)),
+    "بيت جالا": list(range(87, 92)),
+    "قيسارية": list(range(92, 100)),
+    "جنين": list(range(100, 104)),
+    "بيت لحم": list(range(104, 109)),
+    "رام الله": list(range(109, 114)),
+    "صفد": list(range(114, 118)),
+    "جليل": list(range(118, 122)), "الجليل": list(range(118, 122)),
+    "كرمل": list(range(122, 128)), "الكرمل": list(range(122, 128)),
+    "طوباس": list(range(128, 133)),
+    "عنبتا": list(range(133, 137)),
+    "سالم": list(range(137, 142)),
+    "شطا": list(range(142, 145)),
+    "يطا": list(range(145, 149)),
+    "سمرة": list(range(150, 156)),
+    "نقاورة": list(range(156, 162)),
+    "طمرة": list(range(162, 168)),
+    "طنطورة": list(range(168, 177)),
+    "تل": list(range(177, 182)),
+    "جفنة": list(range(182, 186)),
+    "قطنة": list(range(186, 190)),
+    "سلفيت": list(range(191, 194)),
+    "رفح": list(range(194, 197)),
+    "نهاريا": list(range(198, 201)),
+    "رملة": list(range(201, 204)), "الرملة": list(range(201, 204)),
+    "نصارة": list(range(204, 207)), "ناصرة": list(range(204, 207)), "الناصرة": list(range(204, 207)),
+    "طبريا": list(range(207, 210)),
+    "اريحا": list(range(210, 214)), "أريحا": list(range(210, 214)),
+    "سبسطية": list(range(214, 219))
+}
+
+sorted_catalog_keys = sorted(catalog_map.keys(), key=len, reverse=True)
+
+# رسم الغلاف (BOQ)
+def create_cover(products):
+    c_name = "custom_cover.pdf"
+    c = canvas.Canvas(c_name, pagesize=A4)
+    w, h = A4
+    
+    c.setFont(FONT_NAME, 24)
+    c.drawCentredString(w/2, h - 80, fix_arabic("سمارت أوفيس - Smart Office"))
+    c.setFont(FONT_NAME, 18)
+    c.drawCentredString(w/2, h - 130, fix_arabic("قائمة المنتجات المحددة لعرض السعر"))
+    
+    y = h - 220
+    c.setFont(FONT_NAME, 14)
+    c.drawString(450, y, fix_arabic("المنتج"))
+    c.drawString(280, y, fix_arabic("الكمية"))
+    c.drawString(100, y, fix_arabic("السعر"))
+    c.line(50, y-10, 550, y-10)
+    
+    y -= 40
+    for p in products:
+        c.setFont(FONT_NAME, 12)
+        c.drawString(450, y, fix_arabic(p))
+        c.drawString(280, y, "__________")
+        c.drawString(100, y, "__________")
+        y -= 30
+    
+    c.save()
+    return c_name
+
+# محرك المعالجة
+def process_smart_office(pdf_file, text_input):
+    if pdf_file is None: return "❌ الرجاء رفع ملف الكتالوج أولاً", None
+    
+    found_products = []
+    text_to_search = text_input
+    
+    for name in sorted_catalog_keys:
+        if name in text_to_search:
+            found_products.append(name)
+            text_to_search = text_to_search.replace(name, "")
+            
+    if not found_products:
+        return "⚠️ لم يتم التعرف على أي منتج. يرجى كتابة الأسماء كما هي في الكتالوج.", None
+
+    try:
+        cover_path = create_cover(found_products)
+        writer = PyPDF2.PdfWriter()
+        reader = PyPDF2.PdfReader(pdf_file.name)
+        
+        # إضافة الغلاف
+        cover_reader = PyPDF2.PdfReader(cover_path)
+        writer.add_page(cover_reader.pages[0])
+        
+        # إضافة الصفحات بدون تكرار
+        pages_added = set()
+        for item in found_products:
+            page_indices = catalog_map[item]
+            for idx in page_indices:
+                if idx < len(reader.pages) and idx not in pages_added:
+                    writer.add_page(reader.pages[idx])
+                    pages_added.add(idx)
+        
+        output_name = "SmartOffice_Final_Offer.pdf"
+        with open(output_name, "wb") as f:
+            writer.write(f)
+            
+        return f"✅ رائع! تم إنشاء الغلاف باللغة العربية وسحب الصفحات.", output_name
+    except Exception as e:
+        return f"❌ خطأ فني: {str(e)}", None
+
+# الواجهة
+view = gr.Interface(
+    fn=process_smart_office,
+    inputs=[
+        gr.File(label="📂 ارفع الكتالوج الكامل هنا (PDF)"), 
+        gr.Textbox(label="اكتب طلب العميل:", placeholder="مثال: أريد عرض لغزة، يافا، أريحا وقطنة")
+    ],
+    outputs=[gr.Textbox(label="حالة النظام"), gr.File(label="ملف عرض السعر الجاهز")],
+    title="🏢 Smart Office Offer Generator V3 (Final)",
+    theme=gr.themes.Default(primary_hue="blue")
+)
+
+view.launch(share=True)
